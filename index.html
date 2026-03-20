@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Crypts of Oblivion</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+html, body {
+  width:100%; height:100%;
+  background:#06060d;
+  overflow:hidden;
+  touch-action:none;
+  user-select:none;
+  -webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;
+}
+#gc { position:relative; width:100vw; height:100vh; }
+canvas { display:block; image-rendering:pixelated; }
+
+/* HUD */
+#hud {
+  position:absolute; top:8px; left:10px;
+  display:flex; gap:14px; align-items:center;
+  z-index:10; pointer-events:none;
+  font-family:'Courier New',monospace; font-size:13px; font-weight:bold;
+}
+.hud-item { color:#ffd700; text-shadow:0 0 8px #ff8800; display:flex; align-items:center; gap:4px; }
+#hp-bar-wrap {
+  position:absolute; top:8px; right:10px;
+  z-index:10; pointer-events:none;
+  display:flex; flex-direction:column; align-items:flex-end; gap:3px;
+}
+#hp-bar-bg { width:90px; height:11px; background:#2a0000; border:1px solid #600; border-radius:3px; overflow:hidden; }
+#hp-bar { height:100%; background:linear-gradient(90deg,#cc0000,#ff4444); transition:width 0.2s; border-radius:3px; }
+#hp-label { color:#ff8888; font-family:'Courier New',monospace; font-size:11px; text-shadow:0 0 6px #ff0000; }
+
+/* Controls */
+#dpad {
+  position:absolute; bottom:18px; left:22px;
+  width:128px; height:128px; z-index:10;
+}
+.db {
+  position:absolute; width:38px; height:38px;
+  background:rgba(255,200,60,0.10);
+  border:2px solid rgba(255,190,50,0.35);
+  border-radius:8px;
+  display:flex; align-items:center; justify-content:center;
+  color:rgba(255,200,60,0.65); font-size:17px;
+  cursor:pointer; pointer-events:all;
+  transition:background .08s, border-color .08s;
+}
+.db.pressed, .db:active {
+  background:rgba(255,200,60,0.35);
+  border-color:rgba(255,220,80,0.8);
+  color:rgba(255,230,100,1);
+}
+#du { top:0;   left:45px; }
+#dd { bottom:0; left:45px; }
+#dl { top:45px; left:0; }
+#dr { top:45px; right:0; }
+
+#atk-btn {
+  position:absolute; bottom:22px; right:28px;
+  width:70px; height:70px; z-index:10;
+  border-radius:50%;
+  background:radial-gradient(circle at 40% 35%, rgba(220,60,60,0.45), rgba(120,10,10,0.25));
+  border:2.5px solid rgba(255,90,90,0.55);
+  display:flex; align-items:center; justify-content:center;
+  font-size:26px; cursor:pointer; pointer-events:all;
+  box-shadow:0 0 14px rgba(255,50,50,0.3);
+  transition:background .08s;
+}
+#atk-btn.pressed, #atk-btn:active {
+  background:radial-gradient(circle at 40% 35%, rgba(255,90,90,0.65), rgba(180,30,30,0.45));
+  box-shadow:0 0 22px rgba(255,50,50,0.6);
+}
+#atk-label {
+  position:absolute; bottom:96px; right:40px;
+  color:rgba(255,120,120,0.6); font-family:'Courier New',monospace;
+  font-size:10px; z-index:10; pointer-events:none;
+}
+
+/* Overlay */
+#ov {
+  position:absolute; inset:0; z-index:30;
+  background:rgba(3,3,12,0.92);
+  display:flex; flex-direction:column;
+  align-items:center; justify-content:center; gap:10px;
+  pointer-events:all;
+}
+#ov.hidden { display:none; }
+#ov h1 {
+  font-family:'Courier New',monospace;
+  color:#ffd700; font-size:clamp(20px,4vw,34px);
+  text-shadow:0 0 24px #ff7700, 0 0 48px #ff3300;
+  letter-spacing:3px; text-align:center;
+  animation:titlePulse 2s ease-in-out infinite;
+}
+@keyframes titlePulse {
+  0%,100%{text-shadow:0 0 24px #ff7700,0 0 48px #ff3300;}
+  50%{text-shadow:0 0 36px #ffaa00,0 0 70px #ff5500;}
+}
+#ov .sub { color:#aa8800; font-family:'Courier New',monospace; font-size:13px; text-align:center; }
+#ov .hint { color:#666; font-family:'Courier New',monospace; font-size:11px; text-align:center; line-height:1.7; }
+#ov button {
+  margin-top:10px; padding:13px 36px;
+  background:rgba(255,200,0,0.12);
+  border:2px solid #ffd700; color:#ffd700;
+  font-family:'Courier New',monospace; font-size:15px; font-weight:bold;
+  cursor:pointer; border-radius:4px;
+  text-shadow:0 0 10px #ff8800;
+  letter-spacing:2px;
+  transition:background .15s, box-shadow .15s;
+}
+#ov button:active { background:rgba(255,200,0,0.32); box-shadow:0 0 18px rgba(255,200,0,0.5); }
+
+/* Floor transition flash */
+#flash { position:absolute; inset:0; z-index:25; background:#fff; opacity:0; pointer-events:none; transition:opacity 0.3s; }
+</style>
+</head>
+<body>
+<div id="gc">
+  <canvas id="C"></canvas>
+
+  <div id="hud">
+    <div class="hud-item">📜 Piano&nbsp;<span id="lv">1</span></div>
+    <div class="hud-item">💰 <span id="gd">0</span></div>
+    <div class="hud-item">⚔️ <span id="sc">0</span></div>
+  </div>
+  <div id="hp-bar-wrap">
+    <div id="hp-label">HP <span id="hpn">5</span>/<span id="hpm">5</span></div>
+    <div id="hp-bar-bg"><div id="hp-bar" style="width:100%"></div></div>
+  </div>
+
+  <div id="dpad">
+    <div class="db" id="du">▲</div>
+    <div class="db" id="dl">◀</div>
+    <div class="db" id="dr">▶</div>
+    <div class="db" id="dd">▼</div>
+  </div>
+  <div id="atk-label">ATTACCA</div>
+  <div id="atk-btn">⚔️</div>
+
+  <div id="ov">
+    <h1>⚔ CRYPTS OF OBLIVION ⚔</h1>
+    <p class="sub">Un dungeon oscuro ti attende...</p>
+    <p class="hint">
+      D-PAD: Muovi il personaggio<br>
+      ⚔️: Attacca i nemici vicini<br>
+      🔑 Scala le scale per scendere<br>
+      💊 Raccogli pozioni e tesori
+    </p>
+    <button id="startbtn">⚔ INIZIA L'AVVENTURA ⚔</button>
+  </div>
+  <div id="flash"></div>
+</div>
+
+<script>
+const C = document.getElementById('C');
+const ctx = C.getContext('2d');
+const gc = document.getElementById('gc');
+
+function resize() { C.width = window.innerWidth; C.height = window.innerHeight; }
+resize();
+window.addEventListener('resize', resize);
+
+// ─── CONSTANTS ───────────────────────────────────────────────
+const T = 32, COLS = 32, ROWS = 20;
+const TILE = { WALL:0, FLOOR:1, STAIRS:2, CHEST:3 };
+const PAL = {
+  bg:'#06060d',
+  wall:'#111122', wallTop:'#1e1e3a', wallEdge:'#0a0a18', wallCrack:'#181830',
+  floor0:'#16161f', floor1:'#1a1a25',
+  stair:'#7a5810', stairLight:'#c89020',
+  chest:'#7a4a10', chestBand:'#c87820', chestLock:'#ffd700',
+  player:'#55ccff', playerDark:'#2288bb', playerEye:'#003366',
+  sword:'#dde8ff', swordGuard:'#c8a040',
+  skeleton:'#c8c098', skeletonDark:'#908860',
+  troll:'#3a6a3a', trollDark:'#1e4a1e',
+  spider:'#6a3a6a', spiderDark:'#3a1a3a',
+  potion:'#ff3355', potionShine:'rgba(255,180,200,0.6)',
+  gold:'#ffd700',
+  atkFlash:'rgba(255,180,30,0.5)',
+};
+
+// ─── STATE ───────────────────────────────────────────────────
+let G = { running:false, level:1, gold:0, score:0 };
+let map=[], rooms=[], player={}, enemies=[], items=[], particles=[];
+let cam={x:0,y:0}, frame=0, moveTimer=0, atkCooldown=0;
+const keys={up:false,down:false,left:false,right:false,atk:false};
+
+// ─── DUNGEON GEN ─────────────────────────────────────────────
+function genDungeon() {
+  map = Array.from({length:ROWS}, () => Array(COLS).fill(TILE.WALL));
+  rooms = [];
+  const NUM = 7 + G.level * 2;
+
+  for (let t=0; t<300 && rooms.length<NUM; t++) {
+    const w = 4+Math.floor(Math.random()*7);
+    const h = 3+Math.floor(Math.random()*5);
+    const x = 1+Math.floor(Math.random()*(COLS-w-2));
+    const y = 1+Math.floor(Math.random()*(ROWS-h-2));
+    const ok = !rooms.some(r=>x<r.x+r.w+1&&x+w+1>r.x&&y<r.y+r.h+1&&y+h+1>r.y);
+    if (ok) {
+      rooms.push({x,y,w,h});
+      for (let r=y;r<y+h;r++) for (let c=x;c<x+w;c++) map[r][c]=TILE.FLOOR;
+    }
+  }
+
+  // Connect rooms
+  for (let i=1;i<rooms.length;i++) {
+    const a=rooms[i-1], b=rooms[i];
+    let cx=Math.floor(a.x+a.w/2), cy=Math.floor(a.y+a.h/2);
+    const bx=Math.floor(b.x+b.w/2), by=Math.floor(b.y+b.h/2);
+    while (cx!==bx) { if(cy>=0&&cy<ROWS&&cx>=0&&cx<COLS)map[cy][cx]=TILE.FLOOR; cx+=cx<bx?1:-1; }
+    while (cy!==by) { if(cy>=0&&cy<ROWS&&bx>=0&&bx<COLS)map[cy][bx]=TILE.FLOOR; cy+=cy<by?1:-1; }
+    if(cy>=0&&cy<ROWS&&bx>=0&&bx<COLS)map[cy][bx]=TILE.FLOOR;
+  }
+
+  // Stairs in last room
+  const lr=rooms[rooms.length-1];
+  const sx=Math.floor(lr.x+lr.w/2), sy=Math.floor(lr.y+lr.h/2);
+  map[sy][sx]=TILE.STAIRS;
+
+  // Chests
+  for (let i=1;i<rooms.length-1;i++) {
+    if (Math.random()<0.45) {
+      const r=rooms[i];
+      const cx2=r.x+1+Math.floor(Math.random()*(r.w-2));
+      const cy2=r.y+1+Math.floor(Math.random()*(r.h-2));
+      if (map[cy2][cx2]===TILE.FLOOR) map[cy2][cx2]=TILE.CHEST;
+    }
+  }
+}
+
+function spawnEntities() {
+  const fr=rooms[0];
+  player = {
+    x: Math.floor(fr.x+fr.w/2),
+    y: Math.floor(fr.y+fr.h/2),
+    hp: player.hp||5, maxHp: player.maxHp||5,
+    face:1, anim:0, animT:0, inv:0, atk:0,
+  };
+  enemies=[]; items=[];
+
+  for (let i=1;i<rooms.length;i++) {
+    const r=rooms[i];
+    const n=1+Math.floor(Math.random()*Math.min(G.level+1,4));
+    for (let e=0;e<n;e++) {
+      const ex=r.x+1+Math.floor(Math.random()*(r.w-2));
+      const ey=r.y+1+Math.floor(Math.random()*(r.h-2));
+      if (map[ey][ex]===TILE.FLOOR) {
+        const roll=Math.random();
+        const type=roll<0.15&&G.level>1?'spider':roll<0.35?'troll':'skeleton';
+        const hpMax=type==='troll'?3:type==='spider'?2:1+Math.floor(G.level/3);
+        enemies.push({x:ex,y:ey,hp:hpMax,maxHp:hpMax,type,
+          face:Math.random()<0.5?1:-1,anim:0,animT:0,
+          mt:Math.floor(Math.random()*50), agro:7});
+      }
+    }
+  }
+
+  for (let i=1;i<rooms.length-1;i++) {
+    if (Math.random()<0.4) {
+      const r=rooms[i];
+      items.push({x:Math.floor(r.x+r.w/2), y:Math.floor(r.y+r.h/2), type:'potion'});
+    }
+  }
+}
+
+// ─── DRAW ────────────────────────────────────────────────────
+function drawTile(c,r) {
+  const sx=c*T-cam.x, sy=r*T-cam.y, tile=map[r][c];
+  if (tile===TILE.WALL) {
+    ctx.fillStyle=PAL.wall; ctx.fillRect(sx,sy,T,T);
+    ctx.fillStyle=PAL.wallTop; ctx.fillRect(sx,sy,T,5);
+    ctx.fillStyle=PAL.wallEdge; ctx.fillRect(sx,sy+T-3,T,3);
+    // Stone cracks
+    ctx.strokeStyle=PAL.wallCrack; ctx.lineWidth=0.7;
+    ctx.beginPath();
+    ctx.moveTo(sx+5,sy+8); ctx.lineTo(sx+12,sy+14); ctx.lineTo(sx+9,sy+22);
+    ctx.moveTo(sx+20,sy+6); ctx.lineTo(sx+T-6,sy+10);
+    ctx.stroke();
+    return;
+  }
+  ctx.fillStyle=(c+r)%2===0?PAL.floor0:PAL.floor1; ctx.fillRect(sx,sy,T,T);
+  // floor grout lines
+  ctx.strokeStyle='rgba(0,0,0,0.25)'; ctx.lineWidth=0.5;
+  ctx.strokeRect(sx+0.5,sy+0.5,T-1,T-1);
+
+  if (tile===TILE.STAIRS) {
+    ctx.fillStyle=PAL.stair; ctx.fillRect(sx+5,sy+5,T-10,T-10);
+    ctx.fillStyle=PAL.stairLight;
+    for (let s=0;s<4;s++) ctx.fillRect(sx+7+s*4,sy+7+s*4,T-14-s*8,3);
+    const g=ctx.createRadialGradient(sx+T/2,sy+T/2,0,sx+T/2,sy+T/2,T*1.2);
+    g.addColorStop(0,'rgba(200,150,10,0.35)'); g.addColorStop(1,'rgba(200,150,10,0)');
+    ctx.fillStyle=g; ctx.fillRect(sx-T,sy-T,T*3,T*3);
+  }
+  if (tile===TILE.CHEST) {
+    ctx.fillStyle=PAL.chest; ctx.fillRect(sx+6,sy+13,T-12,T-20);
+    ctx.fillStyle=PAL.chestBand; ctx.fillRect(sx+6,sy+13,T-12,4);
+    ctx.fillStyle=PAL.chestLock; ctx.fillRect(sx+T/2-2,sy+17,5,5);
+    ctx.fillStyle='rgba(255,220,120,0.3)'; ctx.fillRect(sx+8,sy+14,4,4);
+  }
+}
+
+function drawChar(e, type) {
+  const sx=e.x*T-cam.x+T/2, sy=e.y*T-cam.y+T/2;
+  const bob=Math.sin(e.anim*0.28)*1.8;
+  ctx.save(); ctx.scale(e.face,1); const dx=e.face>0?sx:-sx;
+
+  if (type==='player') {
+    if (e.inv>0 && Math.floor(e.inv/4)%2===1) { ctx.restore(); return; }
+    // Cape shadow
+    ctx.fillStyle='rgba(0,0,80,0.3)'; ctx.fillRect(dx-10,sy-8+bob,20,20);
+    // Body
+    ctx.fillStyle=PAL.player; ctx.fillRect(dx-8,sy-13+bob,16,17);
+    // Cape
+    ctx.fillStyle='#1a5599'; ctx.fillRect(dx-9,sy-11+bob,3,14); ctx.fillRect(dx+6,sy-11+bob,3,14);
+    // Head
+    ctx.fillStyle=PAL.player; ctx.fillRect(dx-6,sy-26+bob,12,14);
+    ctx.fillStyle=PAL.playerDark; ctx.fillRect(dx-7,sy-24+bob,14,4); // helm
+    // Eye
+    ctx.fillStyle='#fff'; ctx.fillRect(dx+1,sy-21+bob,5,3);
+    ctx.fillStyle=PAL.playerEye; ctx.fillRect(dx+2,sy-21+bob,2,3);
+    // Legs
+    const lb=Math.abs(Math.sin(e.anim*0.4))*5;
+    ctx.fillStyle=PAL.playerDark; ctx.fillRect(dx-7,sy+4+bob,6,9+lb*0.4); ctx.fillRect(dx+1,sy+4+bob,6,9+(5-lb)*0.4);
+    // Sword
+    if (e.atk>0) {
+      ctx.fillStyle=PAL.sword; ctx.fillRect(dx+9,sy-22+bob,3,18);
+      ctx.fillStyle=PAL.swordGuard; ctx.fillRect(dx+6,sy-12+bob,9,3);
+      ctx.strokeStyle=PAL.atkFlash; ctx.lineWidth=2;
+      ctx.beginPath(); ctx.arc(dx+12,sy-8+bob,18,-1.0,0.8); ctx.stroke();
+    }
+  } else if (type==='skeleton') {
+    ctx.fillStyle=PAL.skeleton;
+    ctx.fillRect(dx-5,sy-14+bob,10,15);
+    ctx.fillRect(dx-5,sy-26+bob,11,13);
+    ctx.fillStyle='#000'; ctx.fillRect(dx-3,sy-22+bob,3,4); ctx.fillRect(dx+1,sy-22+bob,3,4);
+    ctx.fillStyle='#fff'; ctx.fillRect(dx-3,sy-15+bob,2,3); ctx.fillRect(dx+1,sy-15+bob,2,3);
+    ctx.fillStyle=PAL.skeletonDark;
+    const lb2=Math.abs(Math.sin(e.anim*0.35))*3;
+    ctx.fillRect(dx-5,sy+1+bob,4,12+lb2*0.4); ctx.fillRect(dx+1,sy+1+bob,4,12+(3-lb2)*0.4);
+    ctx.fillStyle=PAL.skeleton; ctx.fillRect(dx+7,sy-20+bob,3,14); // bone club
+    ctx.fillRect(dx+5,sy-24+bob,7,6);
+  } else if (type==='troll') {
+    ctx.fillStyle=PAL.troll; ctx.fillRect(dx-11,sy-14+bob,22,19); ctx.fillRect(dx-9,sy-28+bob,18,15);
+    ctx.fillStyle='#ff3333'; ctx.fillRect(dx-5,sy-24+bob,5,4); ctx.fillRect(dx+1,sy-24+bob,5,4);
+    ctx.fillStyle=PAL.trollDark; ctx.fillRect(dx-11,sy-28+bob,22,6); // brow
+    ctx.fillRect(dx+12,sy-20+bob,5,18); ctx.fillRect(dx+10,sy-26+bob,10,8); // club
+    const lb3=Math.abs(Math.sin(e.anim*0.25))*3;
+    ctx.fillRect(dx-10,sy+5+bob,8,13+lb3*0.4); ctx.fillRect(dx+2,sy+5+bob,8,13+(3-lb3)*0.4);
+  } else if (type==='spider') {
+    ctx.fillStyle=PAL.spider; ctx.ellipse(dx,sy-6+bob,9,7,0,0,Math.PI*2); ctx.fill();
+    ctx.ellipse(dx+1,sy-16+bob,5,5,0,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#ff2222'; ctx.fillRect(dx-3,sy-18+bob,2,3); ctx.fillRect(dx+2,sy-18+bob,2,3);
+    ctx.strokeStyle=PAL.spiderDark; ctx.lineWidth=1.5;
+    for (let l=0;l<4;l++) {
+      const angle=-0.8+l*0.5+(l>1?0.3:0);
+      const flip=l>=2?-1:1;
+      ctx.beginPath(); ctx.moveTo(dx,sy-6+bob); ctx.lineTo(dx+flip*18*Math.cos(angle),sy-6+bob+18*Math.sin(angle)); ctx.stroke();
+    }
+  }
+
+  ctx.restore();
+
+  // HP bar for enemies
+  if (type!=='player' && e.hp<e.maxHp) {
+    const bw=26, bx=e.x*T-cam.x+3, by2=e.y*T-cam.y-4;
+    ctx.fillStyle='#2a0000'; ctx.fillRect(bx,by2,bw,4);
+    ctx.fillStyle='#ff2222'; ctx.fillRect(bx,by2,bw*e.hp/e.maxHp,4);
+  }
+}
+
+function drawItem(it) {
+  const sx=it.x*T-cam.x+T/2, sy=it.y*T-cam.y+T/2;
+  const bob=Math.sin(frame*0.09)*3;
+  if (it.type==='potion') {
+    const g=ctx.createRadialGradient(sx,sy+bob,0,sx,sy+bob,12);
+    g.addColorStop(0,'rgba(255,50,80,0.35)'); g.addColorStop(1,'rgba(255,50,80,0)');
+    ctx.fillStyle=g; ctx.beginPath(); ctx.arc(sx,sy+bob,12,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle=PAL.potion; ctx.fillRect(sx-4,sy-8+bob,8,12); ctx.fillRect(sx-2,sy-14+bob,4,7);
+    ctx.fillStyle=PAL.potionShine; ctx.fillRect(sx-2,sy-6+bob,2,5);
+    ctx.fillStyle='rgba(255,100,130,0.6)'; ctx.fillRect(sx-2,sy-12+bob,4,3);
+  }
+}
+
+function drawTorchLight() {
+  for (let r=0;r<ROWS;r++) for (let c=0;c<COLS;c++) {
+    if (map[r][c]===TILE.WALL) continue;
+    if ((c*7+r*11)%19!==0) continue;
+    const sx=c*T-cam.x+T/2, sy=r*T-cam.y;
+    if (sx<-T*2||sx>C.width+T*2||sy<-T*2||sy>C.height+T*2) continue;
+    const fl=0.75+Math.sin(frame*0.13+c*1.7+r*2.3)*0.25;
+    const g=ctx.createRadialGradient(sx,sy,0,sx,sy,55*fl);
+    g.addColorStop(0,`rgba(255,150,20,${0.20*fl})`); g.addColorStop(1,'rgba(255,80,0,0)');
+    ctx.fillStyle=g; ctx.fillRect(sx-58,sy-58,116,116);
+    // tiny flame
+    ctx.fillStyle=`rgba(255,200,60,${0.8*fl})`;
+    ctx.fillRect(sx-2,sy-T/2-3,4,6);
+    ctx.fillStyle=`rgba(255,240,120,${0.9*fl})`;
+    ctx.fillRect(sx-1,sy-T/2-4,2,4);
+  }
+}
+
+function drawParticles() {
+  particles=particles.filter(p=>p.life>0);
+  for (const p of particles) {
+    const a=p.life/p.maxLife;
+    ctx.globalAlpha=a;
+    ctx.fillStyle=p.color;
+    ctx.fillRect(p.x-cam.x-p.s/2, p.y-cam.y-p.s/2, p.s, p.s);
+    p.x+=p.vx; p.y+=p.vy; p.vy+=0.12; p.life--;
+  }
+  ctx.globalAlpha=1;
+}
+
+function spawnParticles(wx,wy,color,n) {
+  for (let i=0;i<n;i++) particles.push({
+    x:wx,y:wy,vx:(Math.random()-0.5)*3,vy:-Math.random()*3.5-0.5,
+    color,s:2+Math.random()*3,life:22+Math.random()*22,maxLife:44
+  });
+}
+
+function drawFog() {
+  // Vignette
+  const g=ctx.createRadialGradient(C.width/2,C.height/2,C.height*0.2,C.width/2,C.height/2,C.height*0.8);
+  g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,8,0.72)');
+  ctx.fillStyle=g; ctx.fillRect(0,0,C.width,C.height);
+}
+
+function updateHUD() {
+  document.getElementById('lv').textContent=G.level;
+  document.getElementById('gd').textContent=G.gold;
+  document.getElementById('sc').textContent=G.score;
+  document.getElementById('hpn').textContent=player.hp;
+  document.getElementById('hpm').textContent=player.maxHp;
+  document.getElementById('hp-bar').style.width=(player.hp/player.maxHp*100)+'%';
+}
+
+// ─── UPDATE ──────────────────────────────────────────────────
+function walkable(x,y) {
+  return x>=0&&x<COLS&&y>=0&&y<ROWS&&map[y][x]!==TILE.WALL;
+}
+
+function updateCam() {
+  const tx=player.x*T-C.width/2+T/2, ty=player.y*T-C.height/2+T/2;
+  cam.x+=(tx-cam.x)*0.18; cam.y+=(ty-cam.y)*0.18;
+  cam.x=Math.max(0,Math.min(COLS*T-C.width,cam.x));
+  cam.y=Math.max(0,Math.min(ROWS*T-C.height,cam.y));
+}
+
+function updatePlayer() {
+  player.animT++; if(player.animT>5){player.animT=0;player.anim++;}
+  if(player.inv>0)player.inv--;
+  if(player.atk>0)player.atk--;
+  moveTimer++;
+  if(moveTimer>=9){
+    moveTimer=0;
+    let nx=player.x,ny=player.y;
+    if(keys.up)ny--;
+    else if(keys.down)ny++;
+    else if(keys.left){nx--;player.face=-1;}
+    else if(keys.right){nx++;player.face=1;}
+    if((nx!==player.x||ny!==player.y)&&walkable(nx,ny)) {
+      const blocked=enemies.some(e=>e.x===nx&&e.y===ny&&e.hp>0);
+      if(!blocked){player.x=nx;player.y=ny;}
+    }
+    const tile=map[player.y][player.x];
+    if(tile===TILE.STAIRS){doNextLevel();return;}
+    if(tile===TILE.CHEST){
+      map[player.y][player.x]=TILE.FLOOR;
+      const g=5+(Math.floor(Math.random()*8)+1)*G.level;
+      G.gold+=g; G.score+=g*2;
+      spawnParticles(player.x*T+T/2,player.y*T+T/2,PAL.gold,14);
+      updateHUD();
+    }
+  }
+  if(keys.atk&&atkCooldown===0){
+    atkCooldown=22; player.atk=14;
+    for(const e of enemies){
+      if(e.hp<=0)continue;
+      const dx=e.x-player.x,dy=e.y-player.y;
+      const dist=Math.sqrt(dx*dx+dy*dy);
+      const inFront=player.face>0?dx>=-0.5:dx<=0.5;
+      if(dist<=1.6&&(inFront||Math.abs(dy)<=1.2)){
+        e.hp-=1;
+        spawnParticles(e.x*T+T/2,e.y*T+T/2,'#ff3322',7);
+        if(e.hp<=0){
+          G.score+=100*G.level;
+          G.gold+=1+Math.floor(Math.random()*3);
+          spawnParticles(e.x*T+T/2,e.y*T+T/2,PAL.gold,10);
+          updateHUD();
+        }
+      }
+    }
+  }
+  if(atkCooldown>0)atkCooldown--;
+
+  items=items.filter(it=>{
+    if(it.x===player.x&&it.y===player.y){
+      if(it.type==='potion'){
+        player.hp=Math.min(player.maxHp,player.hp+2);
+        spawnParticles(player.x*T+T/2,player.y*T+T/2,'#ff4488',10);
+        updateHUD();
+      }
+      return false;
+    }
+    return true;
+  });
+}
+
+function updateEnemies(){
+  enemies=enemies.filter(e=>e.hp>0);
+  for(const e of enemies){
+    e.animT++; if(e.animT>8){e.animT=0;e.anim++;}
+    e.mt--;
+    if(e.mt>0)continue;
+    const spd=e.type==='troll'?38:e.type==='spider'?18:28;
+    e.mt=spd+Math.floor(Math.random()*12);
+    const dx=player.x-e.x,dy=player.y-e.y;
+    const dist=Math.sqrt(dx*dx+dy*dy);
+    if(dist<=1.5){
+      if(player.inv===0){
+        const dmg=e.type==='troll'?2:1;
+        player.hp-=dmg; player.inv=55;
+        spawnParticles(player.x*T+T/2,player.y*T+T/2,'#ff0000',8);
+        updateHUD();
+        if(player.hp<=0){doGameOver();return;}
+      }
+    } else if(dist<e.agro){
+      const steps=Math.abs(dx)>Math.abs(dy)?[[dx>0?1:-1,0],[0,dy>0?1:-1]]:[[0,dy>0?1:-1],[dx>0?1:-1,0]];
+      for(const [sx,sy] of steps){
+        const tx=e.x+sx,ty=e.y+sy;
+        if(walkable(tx,ty)&&!(tx===player.x&&ty===player.y)&&!enemies.some(oe=>oe!==e&&oe.x===tx&&oe.y===ty&&oe.hp>0)){
+          e.x=tx;e.y=ty; if(sx!==0)e.face=sx>0?1:-1; break;
+        }
+      }
+    } else if(Math.random()<0.4){
+      const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+      const [sx,sy]=dirs[Math.floor(Math.random()*4)];
+      const tx=e.x+sx,ty=e.y+sy;
+      if(walkable(tx,ty)&&!(tx===player.x&&ty===player.y)){e.x=tx;e.y=ty;if(sx!==0)e.face=sx>0?1:-1;}
+    }
+  }
+}
+
+// ─── SCREENS ─────────────────────────────────────────────────
+function doNextLevel() {
+  G.level++;
+  player.maxHp=Math.min(12,player.maxHp+1);
+  player.hp=player.maxHp;
+  const fl=document.getElementById('flash');
+  fl.style.opacity='1';
+  setTimeout(()=>{fl.style.opacity='0';},350);
+  genDungeon(); spawnEntities(); particles=[]; updateHUD();
+}
+
+function doGameOver() {
+  G.running=false;
+  const ov=document.getElementById('ov');
+  ov.innerHTML=`
+    <h1>💀 SEI CADUTO 💀</h1>
+    <p class="sub">Il dungeon ha reclamato la tua anima</p>
+    <p class="hint">Piano raggiunto: ${G.level}<br>Oro: ${G.gold}<br>Punteggio: ${G.score}</p>
+    <button id="startbtn">⚔ RIPROVA ⚔</button>`;
+  ov.classList.remove('hidden');
+  document.getElementById('startbtn').addEventListener('click',startGame);
+}
+
+function startGame() {
+  document.getElementById('ov').classList.add('hidden');
+  G={running:true,level:1,gold:0,score:0};
+  player={hp:5,maxHp:5};
+  genDungeon(); spawnEntities(); particles=[]; frame=0;
+  moveTimer=0; atkCooldown=0;
+  updateHUD();
+}
+
+// ─── MAIN LOOP ────────────────────────────────────────────────
+function loop() {
+  requestAnimationFrame(loop);
+  ctx.fillStyle=PAL.bg; ctx.fillRect(0,0,C.width,C.height);
+  if(!G.running)return;
+  frame++;
+  updateCam(); updatePlayer(); updateEnemies();
+
+  const sc=Math.floor(cam.x/T), ec=Math.min(COLS-1,Math.floor((cam.x+C.width)/T)+1);
+  const sr=Math.floor(cam.y/T), er=Math.min(ROWS-1,Math.floor((cam.y+C.height)/T)+1);
+  for(let r=sr;r<=er;r++) for(let c=sc;c<=ec;c++) drawTile(c,r);
+  drawTorchLight();
+  items.forEach(drawItem);
+  enemies.forEach(e=>drawChar(e,e.type));
+  drawChar(player,'player');
+  drawParticles();
+  drawFog();
+}
+loop();
+
+// ─── INPUT ────────────────────────────────────────────────────
+function btn(id,key) {
+  const el=document.getElementById(id);
+  el.addEventListener('touchstart',e=>{e.preventDefault();keys[key]=true;el.classList.add('pressed');},{passive:false});
+  el.addEventListener('touchend',e=>{e.preventDefault();keys[key]=false;el.classList.remove('pressed');});
+  el.addEventListener('mousedown',()=>{keys[key]=true;el.classList.add('pressed');});
+  el.addEventListener('mouseup',()=>{keys[key]=false;el.classList.remove('pressed');});
+  el.addEventListener('mouseleave',()=>{keys[key]=false;el.classList.remove('pressed');});
+}
+btn('du','up'); btn('dd','down'); btn('dl','left'); btn('dr','right');
+
+const ab=document.getElementById('atk-btn');
+ab.addEventListener('touchstart',e=>{e.preventDefault();keys.atk=true;ab.classList.add('pressed');},{passive:false});
+ab.addEventListener('touchend',e=>{e.preventDefault();keys.atk=false;ab.classList.remove('pressed');});
+ab.addEventListener('mousedown',()=>{keys.atk=true;ab.classList.add('pressed');});
+ab.addEventListener('mouseup',()=>{keys.atk=false;ab.classList.remove('pressed');});
+ab.addEventListener('mouseleave',()=>{keys.atk=false;ab.classList.remove('pressed');});
+
+document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowUp'||e.key==='w')keys.up=true;
+  if(e.key==='ArrowDown'||e.key==='s')keys.down=true;
+  if(e.key==='ArrowLeft'||e.key==='a'){keys.left=true;player.face&&(player.face=-1);}
+  if(e.key==='ArrowRight'||e.key==='d'){keys.right=true;player.face&&(player.face=1);}
+  if(e.key===' '||e.key==='x')keys.atk=true;
+});
+document.addEventListener('keyup',e=>{
+  if(e.key==='ArrowUp'||e.key==='w')keys.up=false;
+  if(e.key==='ArrowDown'||e.key==='s')keys.down=false;
+  if(e.key==='ArrowLeft'||e.key==='a')keys.left=false;
+  if(e.key==='ArrowRight'||e.key==='d')keys.right=false;
+  if(e.key===' '||e.key==='x')keys.atk=false;
+});
+
+document.getElementById('startbtn').addEventListener('click',startGame);
+</script>
+</body>
+</html>
